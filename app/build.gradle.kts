@@ -11,8 +11,8 @@ android {
         applicationId = "com.diy.fileconvert"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 1
+        versionName = "1.0.0"
     }
 
     buildTypes {
@@ -45,7 +45,4 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    
-    // Pembaca Excel (.xlsx) murni Java/Kotlin yang ringan tanpa bloatware XML
-    implementation("org.dhatim:fastexcel-reader:0.18.4")
 }
