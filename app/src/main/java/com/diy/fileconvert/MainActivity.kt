@@ -206,9 +206,13 @@ fun ExcelToPdfScreen() {
     var autoCrop by remember { mutableStateOf(true) }
     var fitFullPage by remember { mutableStateOf(true) }
     var isWorking by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) fileUri = uri
+        if (uri != null) {
+            fileUri = uri
+            statusMessage = null
+        }
     }
 
     Column(
@@ -216,15 +220,11 @@ fun ExcelToPdfScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Excel / CSV ke PDF", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Konversi tabel ke ukuran kertas A4/A3 dengan auto-crop margin putih tipis dan penuh 1 halaman.", style = MaterialTheme.typography.bodyMedium)
+        Text("Konversi file .xlsx atau .csv ke ukuran kertas A4/A3 dengan auto-crop margin putih tipis dan penuh halaman.", style = MaterialTheme.typography.bodyMedium)
 
         FilledTonalButton(
             onClick = {
-                picker.launch(arrayOf(
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    "text/csv",
-                    "text/comma-separated-values"
-                ))
+                picker.launch(arrayOf("*/*"))
             },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -254,14 +254,21 @@ fun ExcelToPdfScreen() {
             onClick = {
                 val uri = fileUri ?: return@Button
                 isWorking = true
+                statusMessage = null
                 scope.launch(Dispatchers.IO) {
-                    val out = ExcelToPdfEngine.convertExcelToPdf(
+                    val result = ExcelToPdfEngine.convertExcelToPdf(
                         context, uri, selectedPaper, autoCrop, fitFullPage,
                         "Excel_${selectedPaper.name}_${System.currentTimeMillis()}.pdf"
                     )
                     withContext(Dispatchers.Main) {
                         isWorking = false
-                        Toast.makeText(context, if (out != null) "PDF tersimpan di Downloads/FileConvertPro" else "Gagal konversi", Toast.LENGTH_LONG).show()
+                        result.onSuccess {
+                            statusMessage = "Berhasil tersimpan di Downloads/FileConvertPro"
+                            Toast.makeText(context, statusMessage, Toast.LENGTH_LONG).show()
+                        }.onFailure { err ->
+                            statusMessage = "Gagal: ${err.message ?: "Terjadi kesalahan membaca file"}"
+                            Toast.makeText(context, statusMessage, Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             },
@@ -269,6 +276,17 @@ fun ExcelToPdfScreen() {
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(if (isWorking) "Memproses Tabel..." else "Konversi ke PDF Sekarang")
+        }
+
+        statusMessage?.let { msg ->
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (msg.startsWith("Berhasil")) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(msg, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
