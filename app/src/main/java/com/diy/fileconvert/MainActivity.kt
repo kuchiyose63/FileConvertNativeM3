@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.diy.fileconvert.engine.ExcelSheetInfo
 import com.diy.fileconvert.engine.ExcelToPdfEngine
 import com.diy.fileconvert.engine.ImageEngine
 import com.diy.fileconvert.engine.PdfEngine
@@ -202,7 +204,11 @@ fun ExcelToPdfScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var fileUri by remember { mutableStateOf<Uri?>(null) }
-    var selectedPaper by remember { mutableStateOf(ExcelToPdfEngine.PaperSize.A4_PORTRAIT) }
+    var sheetList by remember { mutableStateOf(listOf<ExcelSheetInfo>()) }
+    var selectedSheetPath by remember { mutableStateOf<String?>(null) } // null = Semua Sheet
+
+    var selectedPaper by remember { mutableStateOf(ExcelToPdfEngine.PaperFormat.A4) }
+    var selectedOrientation by remember { mutableStateOf(ExcelToPdfEngine.PageOrientation.LANDSCAPE) }
     var autoCrop by remember { mutableStateOf(true) }
     var fitFullPage by remember { mutableStateOf(true) }
     var isWorking by remember { mutableStateOf(false) }
@@ -212,6 +218,13 @@ fun ExcelToPdfScreen() {
         if (uri != null) {
             fileUri = uri
             statusMessage = null
+            scope.launch(Dispatchers.IO) {
+                val sheets = ExcelToPdfEngine.getWorkbookSheets(context, uri)
+                withContext(Dispatchers.Main) {
+                    sheetList = sheets
+                    selectedSheetPath = sheets.firstOrNull()?.xmlPath
+                }
+            }
         }
     }
 
@@ -220,24 +233,83 @@ fun ExcelToPdfScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Excel / CSV ke PDF", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Konversi file .xlsx atau .csv ke ukuran kertas A4/A3 dengan auto-crop margin putih tipis dan penuh halaman.", style = MaterialTheme.typography.bodyMedium)
+        Text("Pilih sheet yang akan dikonversi, atur ukuran kertas & orientasi, serta auto-crop margin sama rata.", style = MaterialTheme.typography.bodyMedium)
 
         FilledTonalButton(
-            onClick = {
-                picker.launch(arrayOf("*/*"))
-            },
+            onClick = { picker.launch(arrayOf("*/*")) },
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.TableView, null)
             Spacer(Modifier.width(8.dp))
-            Text(if (fileUri == null) "Pilih File Excel (.xlsx) atau CSV" else "File Terpilih ✓")
+            Text(if (fileUri == null) "Pilih File Excel (.xlsx) atau CSV" else "File Terpilih (${sheetList.size} Sheet) ✓")
         }
 
-        Text("Pilih Ukuran Kertas:", fontWeight = FontWeight.SemiBold)
-        ExcelToPdfEngine.PaperSize.entries.forEach { paper ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = selectedPaper == paper, onClick = { selectedPaper = paper })
-                Text(paper.label)
+        // Pemilih Sheet dari Workbook Excel
+        if (sheetList.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Pilih Sheet yang Dikonversi:", fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(sheetList.size) { index ->
+                        val sheet = sheetList[index]
+                        FilterChip(
+                            selected = selectedSheetPath == sheet.xmlPath,
+                            onClick = { selectedSheetPath = sheet.xmlPath },
+                            label = { Text(sheet.name) },
+                            leadingIcon = if (selectedSheetPath == sheet.xmlPath) {
+                                { Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp)) }
+                            } else null
+                        )
+                    }
+                    if (sheetList.size > 1) {
+                        item {
+                            FilterChip(
+                                selected = selectedSheetPath == null,
+                                onClick = { selectedSheetPath = null },
+                                label = { Text("Semua Sheet (${sheetList.size})") },
+                                leadingIcon = if (selectedSheetPath == null) {
+                                    { Icon(Icons.Default.SelectAll, null, modifier = Modifier.size(16.dp)) }
+                                } else null
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pilihan Ukuran Kertas (A4 / A3)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Ukuran Kertas:", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ExcelToPdfEngine.PaperFormat.entries.forEach { format ->
+                    FilterChip(
+                        selected = selectedPaper == format,
+                        onClick = { selectedPaper = format },
+                        label = { Text(format.label) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Pilihan Orientasi Kertas (Portrait / Landscape)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Orientasi Halaman:", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ExcelToPdfEngine.PageOrientation.entries.forEach { orient ->
+                    FilterChip(
+                        selected = selectedOrientation == orient,
+                        onClick = { selectedOrientation = orient },
+                        label = { Text(orient.label, maxLines = 1) },
+                        leadingIcon = {
+                            Icon(
+                                if (orient == ExcelToPdfEngine.PageOrientation.PORTRAIT) Icons.Default.StayCurrentPortrait else Icons.Default.StayCurrentLandscape,
+                                null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -247,7 +319,7 @@ fun ExcelToPdfScreen() {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = fitFullPage, onCheckedChange = { fitFullPage = it })
-            Text("Sesuaikan Penuh 1 Halaman (Fit Full Page)")
+            Text("Sesuaikan Penuh Halaman (Fit Full Page)")
         }
 
         Button(
@@ -255,10 +327,19 @@ fun ExcelToPdfScreen() {
                 val uri = fileUri ?: return@Button
                 isWorking = true
                 statusMessage = null
+                val sheetLabel = sheetList.find { it.xmlPath == selectedSheetPath }?.name ?: "AllSheets"
+                val cleanSheetName = sheetLabel.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+
                 scope.launch(Dispatchers.IO) {
                     val result = ExcelToPdfEngine.convertExcelToPdf(
-                        context, uri, selectedPaper, autoCrop, fitFullPage,
-                        "Excel_${selectedPaper.name}_${System.currentTimeMillis()}.pdf"
+                        context = context,
+                        uri = uri,
+                        paperFormat = selectedPaper,
+                        orientation = selectedOrientation,
+                        selectedSheetPath = selectedSheetPath,
+                        autoCropMargin = autoCrop,
+                        fitFullPage = fitFullPage,
+                        outputName = "Excel_${cleanSheetName}_${selectedPaper.name}_${selectedOrientation.name}_${System.currentTimeMillis()}.pdf"
                     )
                     withContext(Dispatchers.Main) {
                         isWorking = false
@@ -275,7 +356,7 @@ fun ExcelToPdfScreen() {
             enabled = fileUri != null && !isWorking,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(if (isWorking) "Memproses Tabel..." else "Konversi ke PDF Sekarang")
+            Text(if (isWorking) "Memproses Sheet..." else "Konversi ke PDF Sekarang")
         }
 
         statusMessage?.let { msg ->
