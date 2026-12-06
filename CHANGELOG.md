@@ -1,3 +1,6 @@
+## v1.0.5 (2026-12-06 17:24 UTC)
+- Update build-apk.yml
+
 # Riwayat Perubahan (Changelog)
 
 ## v1.0.4 (2026-12-06) - Build #5
