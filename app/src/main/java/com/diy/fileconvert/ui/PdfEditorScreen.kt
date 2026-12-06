@@ -6,6 +6,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -91,7 +92,6 @@ fun PdfEditorScreen() {
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header & Tombol Pilih PDF
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -116,7 +116,7 @@ fun PdfEditorScreen() {
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.EditDocument, contentDescription = null, modifier = Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(12.dp))
                         Text("Pilih file PDF untuk mulai mengedit", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(8.dp))
@@ -127,7 +127,6 @@ fun PdfEditorScreen() {
                 }
             }
         } else {
-            // Toolbar Alat Editor (Material 3 FilterChips)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val tools = listOf(
                     Triple(AnnotationType.PEN, "Pena / TTD", Icons.Default.Draw),
@@ -147,7 +146,6 @@ fun PdfEditorScreen() {
                 }
             }
 
-            // Pilihan Warna & Aksi Halaman
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -161,7 +159,7 @@ fun PdfEditorScreen() {
                             shape = RoundedCornerShape(50),
                             color = col,
                             modifier = Modifier.size(if (activeColor == col) 30.dp else 24.dp),
-                            border = if (activeColor == col) ButtonDefaults.outlinedButtonBorder else null
+                            border = if (activeColor == col) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
                         ) {}
                     }
                 }
@@ -188,7 +186,6 @@ fun PdfEditorScreen() {
                 }
             }
 
-            // Kanvas Pratinjau & Gambar Halaman PDF
             Card(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 shape = RoundedCornerShape(16.dp),
@@ -257,7 +254,6 @@ fun PdfEditorScreen() {
                                 contentScale = ContentScale.FillBounds
                             )
 
-                            // Overlay live anotasi di atas gambar PDF
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val w = size.width
                                 val h = size.height
@@ -319,7 +315,6 @@ fun PdfEditorScreen() {
                 }
             }
 
-            // Navigasi Halaman & Opsi Simpan
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
