@@ -1,5 +1,13 @@
 # Riwayat Perubahan (Changelog)
 
+## v1.0.4 (2026-12-06) - Build #5
+- Update MainActivity.kt (e3fd978)
+- Update ExcelToPdfEngine.kt (efdc0ad)
+- chore(release): naikkan versi ke v1.0.3 [skip ci] (977490a)
+- Update PdfEditorScreen.kt (89fba12)
+- Update PdfEngine.kt (acc8127)
+- Update build.gradle.kts (7649457)
+
 ## v1.0.3 (2026-12-06) - Build #4
 - Update build.gradle.kts (7649457)
 
