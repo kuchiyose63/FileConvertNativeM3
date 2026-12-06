@@ -11,8 +11,8 @@ android {
         applicationId = "com.diy.fileconvert"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 1
+        versionName = "1.0.0"
     }
 
     buildTypes {
@@ -34,6 +34,11 @@ android {
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"
     }
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
 }
 
 dependencies {
@@ -45,4 +50,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // Engine PDF Vektor (ekstraksi koordinat teks & edit teks asli di dalam PDF)
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 }
