@@ -53,10 +53,19 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainAppScaffold() {
+    val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
 
+    val versionName = remember {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+        } catch (e: Exception) {
+            "1.0.0"
+        }
+    }
+
     val navItems = listOf(
-        Pair("PDF Editor", Icons.Default.EditDocument),
+        Pair("PDF Editor", Icons.Default.EditNote),
         Pair("Join/Split", Icons.Default.PictureAsPdf),
         Pair("Excel→PDF", Icons.Default.TableChart),
         Pair("Pas Foto", Icons.Default.Badge),
@@ -66,7 +75,12 @@ fun MainAppScaffold() {
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("FileConvert Pro M3", fontWeight = FontWeight.Bold) },
+                title = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("FileConvert Pro M3", fontWeight = FontWeight.Bold)
+                        Text("Versi $versionName", style = MaterialTheme.typography.labelSmall)
+                    }
+                },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
@@ -132,7 +146,6 @@ fun PdfJoinSplitScreen() {
             Text("Auto-Crop Margin Putih Sama Rata")
         }
 
-        // Kartu Gabung PDF
         ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("1. Gabung PDF (Merge)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -154,7 +167,6 @@ fun PdfJoinSplitScreen() {
             }
         }
 
-        // Kartu Pisah PDF
         ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("2. Pisah PDF (Split Halaman)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
