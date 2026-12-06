@@ -18,7 +18,6 @@ jobs:
       - name: Auto-Bump Version & Generate Changelog
         id: versioning
         run: |
-          # Abaikan jika commit berasal dari bot auto-version
           LAST_MSG=$(git log -1 --pretty=%B)
           if [[ "$LAST_MSG" == *"[skip ci]"* ]]; then
             echo "skip=true" >> $GITHUB_OUTPUT
@@ -26,22 +25,18 @@ jobs:
           fi
           echo "skip=false" >> $GITHUB_OUTPUT
 
-          # Baca versionCode dan versionName saat ini dari app/build.gradle.kts
           CUR_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts)
           CUR_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
 
           NEW_CODE=$((CUR_CODE + 1))
 
-          # Pecah Major.Minor.Patch dan naikkan Patch (+1)
           IFS='.' read -r MAJOR MINOR PATCH <<< "$CUR_NAME"
           NEW_PATCH=$((PATCH + 1))
           NEW_NAME="${MAJOR}.${MINOR}.${NEW_PATCH}"
 
-          # Update app/build.gradle.kts
           sed -i "s/versionCode = ${CUR_CODE}/versionCode = ${NEW_CODE}/g" app/build.gradle.kts
           sed -i "s/versionName = \"${CUR_NAME}\"/versionName = \"${NEW_NAME}\"/g" app/build.gradle.kts
 
-          # Ambil daftar commit sejak tag terakhir (atau 10 commit terakhir jika belum ada tag)
           LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
           if [ -z "$LAST_TAG" ]; then
             COMMITS=$(git log -n 10 --pretty=format:"- %s (%h)" --no-merges)
@@ -55,7 +50,6 @@ jobs:
 
           TODAY=$(date -u +"%Y-%m-%d")
 
-          # Susun ulang CHANGELOG.md dengan versi terbaru di paling atas
           if [ ! -f CHANGELOG.md ]; then
             echo "# Riwayat Perubahan (Changelog)" > CHANGELOG.md
           fi
@@ -69,7 +63,6 @@ jobs:
             tail -n +3 CHANGELOG.md
           } > CHANGELOG.tmp && mv CHANGELOG.tmp CHANGELOG.md
 
-          # Simpan catatan rilis untuk GitHub Release
           echo "${COMMITS}" > release_notes.txt
 
           echo "new_version=v${NEW_NAME}" >> $GITHUB_OUTPUT
@@ -82,9 +75,10 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
+      - name: Accept Android SDK Licenses
         if: steps.versioning.outputs.skip != 'true'
-        uses: android-actions/setup-android@v3
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
       - name: Build Debug APK
         if: steps.versioning.outputs.skip != 'true'
