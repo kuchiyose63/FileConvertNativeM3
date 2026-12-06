@@ -1,5 +1,13 @@
 # Riwayat Perubahan (Changelog)
 
+## v1.0.2 (2026-12-06) - Build #3
+- Update build-apk.yml (677ee7f)
+- Update MainActivity.kt (654e369)
+- Update PdfEditorScreen.kt (ac95ac1)
+- Update PdfEngine.kt (a412843)
+- Update ExcelToPdfEngine.kt (490a8fa)
+- Update build.gradle.kts (cce65d6)
+
 ## v1.0.1 (2026-12-06) - Build #2
 - Update PdfEditorScreen.kt (203c27d)
 - Update MainActivity.kt (de6f7f6)
