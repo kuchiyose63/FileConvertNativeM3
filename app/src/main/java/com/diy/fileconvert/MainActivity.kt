@@ -1,0 +1,415 @@
+package com.diy.fileconvert
+
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.diy.fileconvert.engine.ExcelToPdfEngine
+import com.diy.fileconvert.engine.ImageEngine
+import com.diy.fileconvert.engine.PdfEngine
+import com.diy.fileconvert.ui.PdfEditorScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val context = LocalContext.current
+            val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicLightColorScheme(context)
+            } else {
+                lightColorScheme()
+            }
+
+            MaterialTheme(colorScheme = colorScheme) {
+                MainAppScaffold()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainAppScaffold() {
+    var selectedTab by remember { mutableIntStateOf(0) }
+
+    val navItems = listOf(
+        Pair("PDF Editor", Icons.Default.EditDocument),
+        Pair("Join/Split", Icons.Default.PictureAsPdf),
+        Pair("Excel→PDF", Icons.Default.TableChart),
+        Pair("Pas Foto", Icons.Default.Badge),
+        Pair("Resolusi", Icons.Default.PhotoSizeSelectLarge)
+    )
+
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("FileConvert Pro M3", fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                )
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                navItems.forEachIndexed { index, (label, icon) ->
+                    NavigationBarItem(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        icon = { Icon(icon, contentDescription = label) },
+                        label = { Text(label, maxLines = 1) }
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            when (selectedTab) {
+                0 -> PdfEditorScreen()
+                1 -> PdfJoinSplitScreen()
+                2 -> ExcelToPdfScreen()
+                3 -> PasFotoScreen()
+                4 -> ImageResizeScreen()
+            }
+        }
+    }
+}
+
+@Composable
+fun PdfJoinSplitScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selectedPdfs by remember { mutableStateOf(listOf<Uri>()) }
+    var autoCropMargin by remember { mutableStateOf(true) }
+    var splitRangeInput by remember { mutableStateOf("1,2") }
+    var isProcessing by remember { mutableStateOf(false) }
+
+    val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) selectedPdfs = uris
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("PDF Join & Split", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Gabungkan beberapa file PDF atau pisah halaman tertentu dengan auto-crop margin.", style = MaterialTheme.typography.bodyMedium)
+
+        OutlinedButton(
+            onClick = { multiPicker.launch(arrayOf("application/pdf")) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.UploadFile, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Pilih File PDF (${selectedPdfs.size} dipilih)")
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = autoCropMargin, onCheckedChange = { autoCropMargin = it })
+            Spacer(Modifier.width(10.dp))
+            Text("Auto-Crop Margin Putih Sama Rata")
+        }
+
+        // Kartu Gabung PDF
+        ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("1. Gabung PDF (Merge)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Menyatukan semua file PDF terpilih menjadi 1 dokumen.", style = MaterialTheme.typography.bodySmall)
+                Button(
+                    onClick = {
+                        isProcessing = true
+                        scope.launch(Dispatchers.IO) {
+                            val res = PdfEngine.joinPdfs(context, selectedPdfs, autoCropMargin, "Joined_${System.currentTimeMillis()}.pdf")
+                            withContext(Dispatchers.Main) {
+                                isProcessing = false
+                                Toast.makeText(context, if (res != null) "PDF digabung ke Downloads/FileConvertPro" else "Gagal", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    enabled = selectedPdfs.size >= 2 && !isProcessing,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Gabungkan Sekarang") }
+            }
+        }
+
+        // Kartu Pisah PDF
+        ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("2. Pisah PDF (Split Halaman)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = splitRangeInput,
+                    onValueChange = { splitRangeInput = it },
+                    label = { Text("Nomor halaman (contoh: 1,3,5)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        val firstUri = selectedPdfs.firstOrNull() ?: return@Button
+                        val pages = splitRangeInput.split(",").mapNotNull { it.trim().toIntOrNull()?.minus(1) }
+                        isProcessing = true
+                        scope.launch(Dispatchers.IO) {
+                            val res = PdfEngine.splitPdf(context, firstUri, pages, autoCropMargin, "Split_${System.currentTimeMillis()}.pdf")
+                            withContext(Dispatchers.Main) {
+                                isProcessing = false
+                                Toast.makeText(context, if (res != null) "Halaman diekstrak ke Downloads/FileConvertPro" else "Gagal", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    enabled = selectedPdfs.isNotEmpty() && !isProcessing,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Ekstrak Halaman PDF") }
+            }
+        }
+    }
+}
+
+@Composable
+fun ExcelToPdfScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var fileUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedPaper by remember { mutableStateOf(ExcelToPdfEngine.PaperSize.A4_PORTRAIT) }
+    var autoCrop by remember { mutableStateOf(true) }
+    var fitFullPage by remember { mutableStateOf(true) }
+    var isWorking by remember { mutableStateOf(false) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) fileUri = uri
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Excel / CSV ke PDF", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Konversi tabel ke ukuran kertas A4/A3 dengan auto-crop margin putih tipis dan penuh 1 halaman.", style = MaterialTheme.typography.bodyMedium)
+
+        FilledTonalButton(
+            onClick = {
+                picker.launch(arrayOf(
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "text/csv",
+                    "text/comma-separated-values"
+                ))
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.TableView, null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (fileUri == null) "Pilih File Excel (.xlsx) atau CSV" else "File Terpilih ✓")
+        }
+
+        Text("Pilih Ukuran Kertas:", fontWeight = FontWeight.SemiBold)
+        ExcelToPdfEngine.PaperSize.entries.forEach { paper ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = selectedPaper == paper, onClick = { selectedPaper = paper })
+                Text(paper.label)
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = autoCrop, onCheckedChange = { autoCrop = it })
+            Text("Auto-Crop Margin Putih (Tepi Sama Rata)")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = fitFullPage, onCheckedChange = { fitFullPage = it })
+            Text("Sesuaikan Penuh 1 Halaman (Fit Full Page)")
+        }
+
+        Button(
+            onClick = {
+                val uri = fileUri ?: return@Button
+                isWorking = true
+                scope.launch(Dispatchers.IO) {
+                    val out = ExcelToPdfEngine.convertExcelToPdf(
+                        context, uri, selectedPaper, autoCrop, fitFullPage,
+                        "Excel_${selectedPaper.name}_${System.currentTimeMillis()}.pdf"
+                    )
+                    withContext(Dispatchers.Main) {
+                        isWorking = false
+                        Toast.makeText(context, if (out != null) "PDF tersimpan di Downloads/FileConvertPro" else "Gagal konversi", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            enabled = fileUri != null && !isWorking,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (isWorking) "Memproses Tabel..." else "Konversi ke PDF Sekarang")
+        }
+    }
+}
+
+@Composable
+fun PasFotoScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var rawBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var selectedSize by remember { mutableStateOf(ImageEngine.PasFotoSize.SIZE_3X4) }
+    var selectedBg by remember { mutableStateOf(ImageEngine.BgColorPreset.RED) }
+    var tolerance by remember { mutableFloatStateOf(42f) }
+    var make4RSheet by remember { mutableStateOf(false) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            rawBitmap = ImageEngine.loadBitmap(context, uri)
+        }
+    }
+
+    LaunchedEffect(rawBitmap, selectedSize, selectedBg, tolerance, make4RSheet) {
+        val src = rawBitmap ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            val out = ImageEngine.createPasFoto(src, selectedSize, selectedBg, tolerance.toInt(), make4RSheet)
+            withContext(Dispatchers.Main) { previewBitmap = out }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Studio Pas Foto", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        FilledTonalButton(onClick = { picker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.PersonSearch, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Pilih Foto Wajah")
+        }
+
+        previewBitmap?.let { bmp ->
+            Card(modifier = Modifier.fillMaxWidth().height(240.dp), shape = RoundedCornerShape(16.dp)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Image(bitmap = bmp.asImageBitmap(), contentDescription = "Pratinjau Pas Foto", modifier = Modifier.fillMaxHeight())
+                }
+            }
+        }
+
+        Text("Warna Latar:", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ImageEngine.BgColorPreset.entries.forEach { preset ->
+                FilterChip(
+                    selected = selectedBg == preset,
+                    onClick = { selectedBg = preset },
+                    label = { Text(preset.label.substringBefore(" ")) }
+                )
+            }
+        }
+
+        Text("Ukuran Standar (300 DPI):", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ImageEngine.PasFotoSize.entries.forEach { sz ->
+                FilterChip(
+                    selected = selectedSize == sz,
+                    onClick = { selectedSize = sz },
+                    label = { Text(sz.label.substringBefore(" (")) }
+                )
+            }
+        }
+
+        Text("Toleransi Hapus Latar: ${tolerance.toInt()}")
+        Slider(value = tolerance, onValueChange = { tolerance = it }, valueRange = 15f..90f)
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = make4RSheet, onCheckedChange = { make4RSheet = it })
+            Text("Susun ke Lembar Cetak 4R Siap Potong")
+        }
+
+        Button(
+            onClick = {
+                val bmp = previewBitmap ?: return@Button
+                val saved = ImageEngine.saveBitmapToGallery(context, bmp, "PasFoto_${System.currentTimeMillis()}.jpg")
+                Toast.makeText(context, if (saved != null) "Tersimpan di Pictures/FileConvertPro" else "Gagal menyimpan", Toast.LENGTH_LONG).show()
+            },
+            enabled = previewBitmap != null,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Simpan Pas Foto ke Galeri") }
+    }
+}
+
+@Composable
+fun ImageResizeScreen() {
+    val context = LocalContext.current
+    var srcBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var targetW by remember { mutableStateOf("1080") }
+    var targetH by remember { mutableStateOf("1080") }
+    var quality by remember { mutableFloatStateOf(90f) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val bmp = ImageEngine.loadBitmap(context, uri)
+            srcBitmap = bmp
+            if (bmp != null) {
+                targetW = bmp.width.toString()
+                targetH = bmp.height.toString()
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Ubah Resolusi Foto", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        FilledTonalButton(onClick = { picker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Image, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Pilih Foto dari Galeri")
+        }
+
+        srcBitmap?.let { bmp ->
+            Text("Resolusi Asli: ${bmp.width} × ${bmp.height} px", style = MaterialTheme.typography.bodySmall)
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = targetW,
+                onValueChange = { targetW = it },
+                label = { Text("Lebar (px)") },
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = targetH,
+                onValueChange = { targetH = it },
+                label = { Text("Tinggi (px)") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Text("Kualitas JPEG: ${quality.toInt()}%")
+        Slider(value = quality, onValueChange = { quality = it }, valueRange = 30f..100f)
+
+        Button(
+            onClick = {
+                val src = srcBitmap ?: return@Button
+                val w = targetW.toIntOrNull() ?: src.width
+                val h = targetH.toIntOrNull() ?: src.height
+                val resized = ImageEngine.resizeImage(src, w, h)
+                val saved = ImageEngine.saveBitmapToGallery(context, resized, "Resized_${w}x${h}_${System.currentTimeMillis()}.jpg", quality = quality.toInt())
+                Toast.makeText(context, if (saved != null) "Tersimpan di Pictures/FileConvertPro" else "Gagal menyimpan", Toast.LENGTH_LONG).show()
+            },
+            enabled = srcBitmap != null,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Proses & Simpan Foto") }
+    }
+}
