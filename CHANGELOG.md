@@ -1,5 +1,17 @@
 # Riwayat Perubahan (Changelog)
 
+## v1.0.1 (2026-12-06) - Build #2
+- Update PdfEditorScreen.kt (203c27d)
+- Update MainActivity.kt (de6f7f6)
+- Create AndroidManifest.xml (b515e46)
+- Create gradle.properties (01c4c08)
+- Update build-apk.yml (eb08806)
+- Update build-apk.yml (cdd2404)
+- Create CHANGELOG.md (a5f4cef)
+- Create MainActivity.kt (63057fc)
+- Create ui/PdfEditorScreen.kt (5b10cd6)
+- Create ImageEngine.kt (c73c686)
+
 ## v1.0.0
 - Rilis perdana FileConvert Pro M3 (Native Kotlin + Jetpack Compose Material 3)
 - Fitur PDF Editor (Pena/TTD, Stabilo, Tambah Teks, Kotak, Tutup Putih, Rotasi & Hapus Halaman)
