@@ -1,6 +1,8 @@
 name: Build APK, Auto-Version & Changelog
 
 on:
+  push:
+    branches: [ "main" ]
   workflow_dispatch:
 
 permissions:
@@ -28,11 +30,17 @@ jobs:
           CUR_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts)
           CUR_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
 
-          NEW_CODE=$((CUR_CODE + 1))
-
           IFS='.' read -r MAJOR MINOR PATCH <<< "$CUR_NAME"
+          NEW_CODE=$((CUR_CODE + 1))
           NEW_PATCH=$((PATCH + 1))
           NEW_NAME="${MAJOR}.${MINOR}.${NEW_PATCH}"
+
+          # Lewati nomor versi jika tag Git sudah pernah dipakai sebelumnya
+          while git rev-parse "v${NEW_NAME}" >/dev/null 2>&1; do
+            NEW_CODE=$((NEW_CODE + 1))
+            NEW_PATCH=$((NEW_PATCH + 1))
+            NEW_NAME="${MAJOR}.${MINOR}.${NEW_PATCH}"
+          done
 
           sed -i "s/versionCode = ${CUR_CODE}/versionCode = ${NEW_CODE}/g" app/build.gradle.kts
           sed -i "s/versionName = \"${CUR_NAME}\"/versionName = \"${NEW_NAME}\"/g" app/build.gradle.kts
@@ -99,7 +107,8 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add app/build.gradle.kts CHANGELOG.md
           git commit -m "chore(release): naikkan versi ke ${{ steps.versioning.outputs.new_version }} [skip ci]"
-          git tag -a "${{ steps.versioning.outputs.new_version }}" -m "Release ${{ steps.versioning.outputs.new_version }}"
+          git tag -f -a "${{ steps.versioning.outputs.new_version }}" -m "Release ${{ steps.versioning.outputs.new_version }}"
+          git pull --rebase origin main || true
           git push origin main --tags
 
       - name: Upload APK Artifact
