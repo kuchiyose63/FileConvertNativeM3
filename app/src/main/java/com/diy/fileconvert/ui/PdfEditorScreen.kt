@@ -9,7 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
@@ -38,13 +37,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.diy.fileconvert.engine.EditablePdfTextBlock
 import com.diy.fileconvert.engine.PdfEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -56,6 +59,7 @@ fun PdfEditorScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     var pdfUri by remember { mutableStateOf<Uri?>(null) }
     var pageCount by remember { mutableIntStateOf(0) }
@@ -66,12 +70,23 @@ fun PdfEditorScreen() {
     var extractedPages by remember { mutableStateOf(setOf<Int>()) }
     var textBlocks by remember { mutableStateOf(listOf<EditablePdfTextBlock>()) }
     var focusedBlockId by remember { mutableStateOf<String?>(null) }
+    var activeFieldValue by remember { mutableStateOf(TextFieldValue("")) }
     var isScanningText by remember { mutableStateOf(false) }
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var autoCropOnSave by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
+
+    // Helper untuk mengaktifkan fokus + kursor berkedip + keyboard pada blok teks
+    fun activateCursorOnBlock(block: EditablePdfTextBlock) {
+        focusedBlockId = block.id
+        activeFieldValue = TextFieldValue(
+            text = block.currentText,
+            selection = TextRange(block.currentText.length)
+        )
+        keyboardController?.show()
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -89,7 +104,6 @@ fun PdfEditorScreen() {
         }
     }
 
-    // Muat halaman & ekstrak teks vektor asli saat halaman dibuka
     LaunchedEffect(pdfUri, currentPage) {
         val uri = pdfUri ?: return@LaunchedEffect
         zoomScale = 1f
@@ -123,7 +137,10 @@ fun PdfEditorScreen() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding()
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Header
@@ -136,9 +153,10 @@ fun PdfEditorScreen() {
                 Text("PDF Text Editor", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
                     when {
-                        pdfUri == null -> "Klik teks di dalam PDF untuk munculkan kursor edit"
-                        isScanningText -> "Memindai lapisan teks vektor PDF..."
-                        mode == PdfAcrobatMode.EDIT_CURSOR -> "Ketuk teks di PDF untuk memunculkan kursor edit (${currentPageBlocks.size} blok teks)"
+                        pdfUri == null -> "Ketuk teks di dalam PDF untuk munculkan kursor edit"
+                        isScanningText -> "Memindai teks di halaman..."
+                        currentPageBlocks.isEmpty() -> "PDF gambar/scan: ketuk tulisan mana saja untuk munculkan kursor"
+                        mode == PdfAcrobatMode.EDIT_CURSOR -> "Ketuk kotak teks untuk kursor edit (${currentPageBlocks.size} teks terdeteksi)"
                         mode == PdfAcrobatMode.ADD_CURSOR -> "Ketuk area kosong untuk memunculkan kursor teks baru"
                         else -> "Cubit 2 jari atau geser untuk memperbesar halaman"
                     },
@@ -174,7 +192,7 @@ fun PdfEditorScreen() {
                 }
             }
         } else {
-            // Mode Selector: Edit Teks (Kursor), Tambah Teks (Kursor), Zoom
+            // Mode Selector
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -202,7 +220,7 @@ fun PdfEditorScreen() {
                 )
             }
 
-            // Bilah Zoom Cepat & Format Teks Saat Kursor Aktif
+            // Bilah Zoom & Toolbar Format Teks Saat Kursor Aktif
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -228,7 +246,6 @@ fun PdfEditorScreen() {
                     ) { Icon(Icons.Default.ZoomIn, "Perbesar") }
                 }
 
-                // Kontrol ukuran huruf, tebal, warna & reset jika kursor sedang aktif pada suatu teks
                 if (focusedBlock != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         IconButton(
@@ -237,8 +254,8 @@ fun PdfEditorScreen() {
                                     if (it.id == focusedBlock.id) it.copy(fontSizePt = (it.fontSizePt - 1f).coerceAtLeast(6f)) else it
                                 }
                             },
-                            modifier = Modifier.size(30.dp)
-                        ) { Icon(Icons.Default.TextDecrease, "Perkecil Huruf", modifier = Modifier.size(18.dp)) }
+                            modifier = Modifier.size(28.dp)
+                        ) { Icon(Icons.Default.TextDecrease, "Perkecil Huruf", modifier = Modifier.size(17.dp)) }
 
                         Text("${focusedBlock.fontSizePt.roundToInt()}pt", style = MaterialTheme.typography.labelSmall)
 
@@ -248,8 +265,8 @@ fun PdfEditorScreen() {
                                     if (it.id == focusedBlock.id) it.copy(fontSizePt = (it.fontSizePt + 1f).coerceAtMost(48f)) else it
                                 }
                             },
-                            modifier = Modifier.size(30.dp)
-                        ) { Icon(Icons.Default.TextIncrease, "Perbesar Huruf", modifier = Modifier.size(18.dp)) }
+                            modifier = Modifier.size(28.dp)
+                        ) { Icon(Icons.Default.TextIncrease, "Perbesar Huruf", modifier = Modifier.size(17.dp)) }
 
                         IconButton(
                             onClick = {
@@ -257,17 +274,16 @@ fun PdfEditorScreen() {
                                     if (it.id == focusedBlock.id) it.copy(isBold = !it.isBold) else it
                                 }
                             },
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
                                 Icons.Default.FormatBold,
                                 "Tebal",
                                 tint = if (focusedBlock.isBold) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
 
-                        // Pilih warna teks cepat
                         val quickColors = listOf(Color.Black, Color(0xFF1E3A8A), Color(0xFFB91C1C))
                         quickColors.forEach { col ->
                             Surface(
@@ -278,13 +294,24 @@ fun PdfEditorScreen() {
                                 },
                                 shape = CircleShape,
                                 color = col,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                                 border = if (focusedBlock.textColorInt == col.toArgb()) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null
                             ) {}
                             Spacer(Modifier.width(3.dp))
                         }
 
-                        // Kembalikan teks asli / hapus blok baru
+                        // Tutup keyboard / selesai ketik blok ini
+                        IconButton(
+                            onClick = {
+                                keyboardController?.hide()
+                                focusedBlockId = null
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Check, "Selesai", tint = Color(0xFF2E7D32), modifier = Modifier.size(18.dp))
+                        }
+
+                        // Reset / Hapus blok
                         IconButton(
                             onClick = {
                                 if (focusedBlock.isNewBlock) {
@@ -294,22 +321,23 @@ fun PdfEditorScreen() {
                                         if (it.id == focusedBlock.id) it.copy(currentText = it.originalText) else it
                                     }
                                 }
+                                keyboardController?.hide()
                                 focusedBlockId = null
                             },
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
                                 if (focusedBlock.isNewBlock) Icons.Default.Delete else Icons.Default.Restore,
-                                "Reset / Hapus",
+                                "Hapus / Reset",
                                 tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Kanvas Halaman PDF dengan Kursor Inline Langsung di Atas Teks
+            // Kanvas PDF dengan Kursor Ketik Langsung
             Card(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 shape = RoundedCornerShape(16.dp),
@@ -350,30 +378,64 @@ fun PdfEditorScreen() {
                                 )
                                 .aspectRatio(bmp.width.toFloat() / bmp.height.toFloat())
                                 .fillMaxSize()
-                                .pointerInput(mode, currentPage) {
+                                .pointerInput(mode, currentPage, currentPageBlocks) {
                                     detectTapGestures { tapOffset ->
-                                        val rx = (tapOffset.x / size.width).coerceIn(0.02f, 0.90f)
-                                        val ry = (tapOffset.y / size.height).coerceIn(0.02f, 0.94f)
+                                        val rx = (tapOffset.x / size.width).coerceIn(0.01f, 0.92f)
+                                        val ry = (tapOffset.y / size.height).coerceIn(0.01f, 0.95f)
 
-                                        if (mode == PdfAcrobatMode.ADD_CURSOR) {
+                                        // Cek apakah titik ketuk mengenai salah satu blok teks yang ada (dengan toleransi jari 1.5%)
+                                        val hitBlock = currentPageBlocks.firstOrNull { b ->
+                                            val padX = 0.015f
+                                            val padY = 0.012f
+                                            rx >= (b.xRatio - padX) && rx <= (b.xRatio + b.widthRatio + padX) &&
+                                                ry >= (b.yRatio - padY) && ry <= (b.yRatio + b.heightRatio + padY)
+                                        }
+
+                                        if (hitBlock != null) {
+                                            activateCursorOnBlock(hitBlock)
+                                        } else if (mode == PdfAcrobatMode.ADD_CURSOR) {
+                                            // Buat blok teks baru di posisi ketukan dengan kursor aktif
                                             val newBlock = EditablePdfTextBlock(
                                                 pageIndex = currentPage,
                                                 originalText = "",
                                                 currentText = "",
                                                 xRatio = rx,
                                                 yRatio = ry,
-                                                widthRatio = 0.35f,
-                                                heightRatio = 0.04f,
-                                                baselineRatio = ry + 0.025f,
+                                                widthRatio = 0.36f,
+                                                heightRatio = 0.038f,
+                                                baselineRatio = ry + 0.024f,
                                                 fontSizePt = 13f,
                                                 isNewBlock = true,
+                                                isManualEditCover = false,
                                                 isBold = false,
                                                 textColorInt = android.graphics.Color.BLACK,
                                                 paperColorInt = android.graphics.Color.TRANSPARENT
                                             )
                                             textBlocks = textBlocks + newBlock
-                                            focusedBlockId = newBlock.id
+                                            activateCursorOnBlock(newBlock)
+                                        } else if (mode == PdfAcrobatMode.EDIT_CURSOR) {
+                                            // Fallback untuk PDF gambar/scan: ketuk tulisan mana saja langsung memunculkan kursor edit berlatar kertas
+                                            val paperCol = PdfEngine.samplePaperColor(bmp, rx, ry)
+                                            val fallbackEditBlock = EditablePdfTextBlock(
+                                                pageIndex = currentPage,
+                                                originalText = "",
+                                                currentText = "",
+                                                xRatio = rx,
+                                                yRatio = ry,
+                                                widthRatio = 0.34f,
+                                                heightRatio = 0.036f,
+                                                baselineRatio = ry + 0.023f,
+                                                fontSizePt = 13f,
+                                                isNewBlock = true,
+                                                isManualEditCover = true,
+                                                isBold = false,
+                                                textColorInt = android.graphics.Color.BLACK,
+                                                paperColorInt = paperCol
+                                            )
+                                            textBlocks = textBlocks + fallbackEditBlock
+                                            activateCursorOnBlock(fallbackEditBlock)
                                         } else {
+                                            keyboardController?.hide()
                                             focusedBlockId = null
                                         }
                                     }
@@ -389,13 +451,12 @@ fun PdfEditorScreen() {
                                 contentScale = ContentScale.FillBounds
                             )
 
-                            // Render setiap blok teks PDF: saat diklik, langsung menampilkan BasicTextField berkursor!
                             currentPageBlocks.forEach { block ->
                                 val isFocused = block.id == focusedBlockId
                                 val xPx = (block.xRatio * boxWidthPx).roundToInt()
                                 val yPx = (block.yRatio * boxHeightPx).roundToInt()
-                                val minWidthDp = with(density) { (block.widthRatio * boxWidthPx).toDp() }
-                                val minHeightDp = with(density) { (block.heightRatio * boxHeightPx).toDp() }
+                                val minWidthDp = with(density) { (block.widthRatio * boxWidthPx).toDp() }.coerceAtLeast(48.dp)
+                                val minHeightDp = with(density) { (block.heightRatio * boxHeightPx).toDp() }.coerceAtLeast(22.dp)
                                 val scaledFontSp = with(density) {
                                     (block.fontSizePt * (boxWidthPx / 595f)).toSp()
                                 }
@@ -403,8 +464,10 @@ fun PdfEditorScreen() {
                                 val focusRequester = remember(block.id) { FocusRequester() }
                                 LaunchedEffect(isFocused) {
                                     if (isFocused) {
+                                        delay(40)
                                         try {
                                             focusRequester.requestFocus()
+                                            keyboardController?.show()
                                         } catch (_: Exception) {
                                         }
                                     }
@@ -415,36 +478,40 @@ fun PdfEditorScreen() {
                                         .offset { IntOffset(xPx, yPx) }
                                         .defaultMinSize(minWidth = minWidthDp, minHeight = minHeightDp)
                                         .then(
-                                            if (!block.isNewBlock && (isFocused || block.isModified)) {
-                                                // Tutupi teks lama di belakang dengan warna kertas saat sedang diedit/diubah
+                                            if (block.needsPaperCover && (isFocused || block.isModified)) {
                                                 Modifier.background(Color(block.paperColorInt))
                                             } else if (block.isNewBlock && isFocused) {
-                                                Modifier.background(Color.White.copy(alpha = 0.85f))
+                                                Modifier.background(Color.White.copy(alpha = 0.88f))
                                             } else {
                                                 Modifier
                                             }
                                         )
                                         .border(
-                                            width = if (isFocused) 1.5.dp else if (block.isModified) 1.dp else 0.4.dp,
+                                            width = if (isFocused) 1.8.dp else if (block.isModified) 1.dp else 0.5.dp,
                                             color = when {
                                                 isFocused -> Color(0xFF1565C0)
                                                 block.isModified -> Color(0xFF2E7D32)
-                                                else -> Color(0xFF1565C0).copy(alpha = 0.22f)
+                                                else -> Color(0xFF1565C0).copy(alpha = 0.30f)
                                             },
-                                            shape = RoundedCornerShape(2.dp)
+                                            shape = RoundedCornerShape(3.dp)
                                         )
+                                        .pointerInput(block.id) {
+                                            detectTapGestures {
+                                                activateCursorOnBlock(block)
+                                            }
+                                        }
                                         .then(
                                             if (block.isNewBlock) {
                                                 Modifier.pointerInput(block.id, boxWidthPx, boxHeightPx) {
                                                     detectDragGestures(
-                                                        onDragStart = { focusedBlockId = block.id },
+                                                        onDragStart = { activateCursorOnBlock(block) },
                                                         onDrag = { change, drag ->
                                                             change.consume()
                                                             textBlocks = textBlocks.map { cur ->
                                                                 if (cur.id == block.id) {
                                                                     cur.copy(
-                                                                        xRatio = (cur.xRatio + drag.x / boxWidthPx).coerceIn(0f, 0.95f),
-                                                                        yRatio = (cur.yRatio + drag.y / boxHeightPx).coerceIn(0f, 0.96f)
+                                                                        xRatio = (cur.xRatio + drag.x / boxWidthPx).coerceIn(0f, 0.94f),
+                                                                        yRatio = (cur.yRatio + drag.y / boxHeightPx).coerceIn(0f, 0.95f)
                                                                     )
                                                                 } else cur
                                                             }
@@ -455,18 +522,18 @@ fun PdfEditorScreen() {
                                         )
                                 ) {
                                     if (isFocused) {
-                                        // Kursor edit aktif langsung di atas teks PDF
                                         BasicTextField(
-                                            value = block.currentText,
-                                            onValueChange = { updated ->
+                                            value = activeFieldValue,
+                                            onValueChange = { updatedValue ->
+                                                activeFieldValue = updatedValue
                                                 textBlocks = textBlocks.map { cur ->
-                                                    if (cur.id == block.id) cur.copy(currentText = updated) else cur
+                                                    if (cur.id == block.id) cur.copy(currentText = updatedValue.text) else cur
                                                 }
                                             },
                                             modifier = Modifier
                                                 .focusRequester(focusRequester)
                                                 .defaultMinSize(minWidth = minWidthDp, minHeight = minHeightDp)
-                                                .padding(horizontal = 1.dp),
+                                                .padding(horizontal = 3.dp, vertical = 1.dp),
                                             textStyle = TextStyle(
                                                 color = Color(block.textColorInt),
                                                 fontSize = scaledFontSp,
@@ -475,22 +542,18 @@ fun PdfEditorScreen() {
                                             cursorBrush = SolidColor(Color(0xFF1565C0))
                                         )
                                     } else {
-                                        // Area klik transparan (jika belum diubah, memperlihatkan teks PDF asli di bawahnya)
                                         Box(
                                             modifier = Modifier
                                                 .defaultMinSize(minWidth = minWidthDp, minHeight = minHeightDp)
-                                                .clickable {
-                                                    focusedBlockId = block.id
-                                                }
+                                                .padding(horizontal = 2.dp, vertical = 1.dp)
                                         ) {
                                             if (block.isModified) {
                                                 Text(
                                                     text = block.currentText,
                                                     color = Color(block.textColorInt),
                                                     fontSize = scaledFontSp,
-                                                    lineHeight = scaledFontSp * 1.1f,
-                                                    fontWeight = if (block.isBold) FontWeight.Bold else FontWeight.Normal,
-                                                    modifier = Modifier.padding(horizontal = 1.dp)
+                                                    lineHeight = scaledFontSp * 1.15f,
+                                                    fontWeight = if (block.isBold) FontWeight.Bold else FontWeight.Normal
                                                 )
                                             }
                                         }
@@ -502,7 +565,7 @@ fun PdfEditorScreen() {
                 }
             }
 
-            // Navigasi Halaman & Auto-Crop
+            // Navigasi Halaman & Opsi Auto-Crop
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -528,6 +591,7 @@ fun PdfEditorScreen() {
             Button(
                 onClick = {
                     val uri = pdfUri ?: return@Button
+                    keyboardController?.hide()
                     focusedBlockId = null
                     isExporting = true
                     scope.launch(Dispatchers.IO) {
@@ -551,7 +615,7 @@ fun PdfEditorScreen() {
                 Icon(Icons.Default.Save, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (isExporting) "Menyimpan PDF Vektor..."
+                    if (isExporting) "Menyimpan PDF..."
                     else "Simpan PDF (${modifiedCount} perubahan teks)"
                 )
             }
