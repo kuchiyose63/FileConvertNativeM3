@@ -20,7 +20,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import kotlin.math.max
-import kotlin.math.min
 
 data class EditablePdfTextBlock(
     val id: String = UUID.randomUUID().toString(),
@@ -34,12 +33,16 @@ data class EditablePdfTextBlock(
     val baselineRatio: Float,
     val fontSizePt: Float,
     val isNewBlock: Boolean = false,
+    val isManualEditCover: Boolean = false,
     val isBold: Boolean = false,
     val textColorInt: Int = Color.BLACK,
     val paperColorInt: Int = Color.WHITE
 ) {
     val isModified: Boolean
-        get() = isNewBlock || currentText != originalText
+        get() = isNewBlock || isManualEditCover || currentText != originalText
+
+    val needsPaperCover: Boolean
+        get() = !isNewBlock || isManualEditCover
 }
 
 object PdfEngine {
@@ -92,7 +95,7 @@ object PdfEngine {
         }
     }
 
-    // Ekstrak seluruh teks yang ada di halaman PDF menjadi blok interaktif siap klik & edit
+    // Ekstrak seluruh teks vektor di halaman PDF menjadi blok interaktif siap ketuk
     fun extractEditableTextBlocks(
         context: Context,
         uri: Uri,
@@ -121,7 +124,6 @@ object PdfEngine {
                         override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
                             if (textPositions.isNullOrEmpty()) return
 
-                            // Pecah baris jika ada jarak horizontal lebar (misal antar kolom tabel)
                             val segments = mutableListOf<MutableList<TextPosition>>()
                             var currentSeg = mutableListOf<TextPosition>()
 
@@ -130,7 +132,7 @@ object PdfEngine {
                                     val prev = currentSeg.last()
                                     val prevEnd = prev.xDirAdj + prev.widthDirAdj
                                     val gap = pos.xDirAdj - prevEnd
-                                    val spaceThreshold = max(prev.widthOfSpace * 2.4f, prev.fontSizeInPt * 0.9f)
+                                    val spaceThreshold = max(prev.widthOfSpace * 2.2f, prev.fontSizeInPt * 0.85f)
                                     if (gap > spaceThreshold) {
                                         segments.add(currentSeg)
                                         currentSeg = mutableListOf()
@@ -147,17 +149,17 @@ object PdfEngine {
                                 val minX = seg.minOf { it.xDirAdj }
                                 val maxX = seg.maxOf { it.xDirAdj + it.widthDirAdj }
                                 val maxBaseline = seg.maxOf { it.yDirAdj }
-                                val avgFontPt = seg.map { it.fontSizeInPt }.average().toFloat().coerceIn(6f, 72f)
-                                val maxGlyphH = seg.maxOf { max(it.heightDir, it.fontSizeInPt * 0.9f) }
+                                val avgFontPt = seg.map { it.fontSizeInPt }.average().toFloat().coerceIn(7f, 72f)
+                                val maxGlyphH = seg.maxOf { max(it.heightDir, it.fontSizeInPt * 0.95f) }
 
-                                val topPt = (maxBaseline - maxGlyphH * 0.92f).coerceAtLeast(0f)
-                                val boxH = (maxGlyphH * 1.25f).coerceAtLeast(avgFontPt * 1.15f)
-                                val boxW = (maxX - minX).coerceAtLeast(avgFontPt * 0.8f)
+                                val topPt = (maxBaseline - maxGlyphH * 0.95f).coerceAtLeast(0f)
+                                val boxH = (maxGlyphH * 1.35f).coerceAtLeast(avgFontPt * 1.25f)
+                                val boxW = (maxX - minX).coerceAtLeast(avgFontPt * 1.2f)
 
-                                val xR = (minX / pageW).coerceIn(0f, 0.98f)
-                                val yR = (topPt / pageH).coerceIn(0f, 0.98f)
-                                val wR = (boxW / pageW).coerceIn(0.02f, 1f - xR)
-                                val hR = (boxH / pageH).coerceIn(0.015f, 1f - yR)
+                                val xR = (minX / pageW).coerceIn(0f, 0.96f)
+                                val yR = (topPt / pageH).coerceIn(0f, 0.96f)
+                                val wR = (boxW / pageW).coerceIn(0.04f, 1f - xR)
+                                val hR = (boxH / pageH).coerceIn(0.022f, 1f - yR)
                                 val baseR = (maxBaseline / pageH).coerceIn(0.01f, 0.99f)
 
                                 val paperCol = renderedBitmap?.let {
@@ -180,6 +182,7 @@ object PdfEngine {
                                         baselineRatio = baseR,
                                         fontSizePt = avgFontPt,
                                         isNewBlock = false,
+                                        isManualEditCover = false,
                                         isBold = isBoldDetected,
                                         textColorInt = Color.BLACK,
                                         paperColorInt = paperCol
@@ -198,17 +201,16 @@ object PdfEngine {
     }
 
     fun samplePaperColor(bitmap: Bitmap, xRatio: Float, yRatio: Float): Int {
-        // Ambil sampel tepat di atas kotak teks agar tidak terkena tinta huruf
         val px = (xRatio * bitmap.width).toInt().coerceIn(2, bitmap.width - 3)
-        val py = ((yRatio * bitmap.height).toInt() - 3).coerceIn(2, bitmap.height - 3)
+        val py = ((yRatio * bitmap.height).toInt() - 4).coerceIn(2, bitmap.height - 3)
         val sample = bitmap.getPixel(px, py)
         val r = (sample shr 16) and 0xFF
         val g = (sample shr 8) and 0xFF
         val b = sample and 0xFF
-        return if (r > 200 && g > 200 && b > 200) sample else Color.WHITE
+        return if (r > 195 && g > 195 && b > 195) sample else Color.WHITE
     }
 
-    // Simpan perubahan teks langsung ke vektor PDF asli menggunakan PDFBox
+    // Simpan perubahan teks ke PDF (berfungsi untuk PDF vektor maupun PDF scan)
     fun saveVectorEditedPdf(
         context: Context,
         uri: Uri,
@@ -245,22 +247,20 @@ object PdfEngine {
                                 val topFromBottomPdf = box.lowerLeftY + pageH - (block.yRatio * pageH)
                                 val bottomPdf = topFromBottomPdf - heightPdf
 
-                                // 1. Bersihkan area teks lama pada PDF jika ini edit teks existing
-                                if (!block.isNewBlock) {
+                                if (block.needsPaperCover) {
                                     val pr = (block.paperColorInt shr 16) and 0xFF
                                     val pg = (block.paperColorInt shr 8) and 0xFF
                                     val pb = block.paperColorInt and 0xFF
                                     cs.setNonStrokingColor(pr, pg, pb)
                                     cs.addRect(
-                                        leftPdf - 1.5f,
-                                        bottomPdf - 1.5f,
-                                        widthPdf + 3f,
-                                        heightPdf + 3f
+                                        leftPdf - 2f,
+                                        bottomPdf - 2f,
+                                        widthPdf + 4f,
+                                        heightPdf + 4f
                                     )
                                     cs.fill()
                                 }
 
-                                // 2. Tulis teks vektor pengganti / baru jika tidak dikosongkan
                                 if (block.currentText.isNotEmpty()) {
                                     val font = if (block.isBold) PDType1Font.HELVETICA_BOLD else PDType1Font.HELVETICA
                                     val tr = (block.textColorInt shr 16) and 0xFF
@@ -289,7 +289,6 @@ object PdfEngine {
                         }
                     }
 
-                    // Opsional: Auto-crop margin putih dengan menyesuaikan CropBox vektor halaman
                     if (autoCropMargin) {
                         for (i in 0 until doc.numberOfPages) {
                             val bmp = renderPage(context, uri, i, 1.0f) ?: continue
@@ -327,13 +326,16 @@ object PdfEngine {
     }
 
     private fun sanitizeWinAnsi(input: String): String {
-        val sb = StringBuilder(input.length)
-        for (ch in input) {
-            if (ch.code in 0x20..0xFF) {
-                sb.append(ch)
-            } else {
-                sb.append(' ')
-            }
+        val normalized = input
+            .replace('–', '-')
+            .replace('—', '-')
+            .replace('“', '"')
+            .replace('”', '"')
+            .replace('‘', '\'')
+            .replace('’', '\'')
+        val sb = StringBuilder(normalized.length)
+        for (ch in normalized) {
+            if (ch.code in 0x20..0xFF) sb.append(ch) else sb.append(' ')
         }
         return sb.toString()
     }
@@ -370,7 +372,6 @@ object PdfEngine {
         return RectF(minX.toFloat() / w, minY.toFloat() / h, maxX.toFloat() / w, maxY.toFloat() / h)
     }
 
-    // AUTO-CROP MARGIN PUTIH BITMAP (untuk Join/Split & Excel->PDF)
     fun autoCropWhiteMargins(source: Bitmap, symmetricPaddingPx: Int = 36, whiteThreshold: Int = 242): Bitmap {
         val w = source.width
         val h = source.height
